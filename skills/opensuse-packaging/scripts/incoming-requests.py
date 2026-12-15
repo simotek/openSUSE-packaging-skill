@@ -39,12 +39,13 @@ Every geectl call times out after 60s and then counts as a failed
 query, never as an empty answer.
 
 Usage: incoming-requests.py [--user OBSUSER] [--format ascii|table|plain]
-                             [--verbose] [--no-prs]
+                             [--verbose] [--no-prs] [--summary]
   --user     OBS account (default: $GEECTL_OBS_USERNAME, else the login
              `geectl remote whois` names)
   --format   ascii (bordered table, default) | table (markdown) | plain (tsv)
   --verbose  print scanned/skipped counts and why each skip happened
   --no-prs   skip bucket C
+  --summary  append grouped summary breakdown by priority
 
 Exit: 0 on success (empty result isn't an error); 2 on a usage error or an
 OBS query/parse failure (never read as "nothing pending"). Gitea leg fails soft.
@@ -218,6 +219,74 @@ def is_direct(project, package, my_projects, my_packages):
     return project in my_projects
 
 
+def clip(s, n):
+    s = str(s)
+    return (s[: n - 1] + "…") if len(s) > n else s
+
+
+def clean_summary(text, action=None):
+    """Extract a clean, one-line summary from changelog entries, PR bodies,
+    or action elements (stripping changelog date headers and bot boilerplate)."""
+    if text:
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            if (
+                line.startswith(("-", "=", "*"))
+                and len(line) > 10
+                and len(set(line)) <= 3
+            ):
+                continue
+            low = line.lower()
+            if "forwarded pull request" in low or "referencing the following" in low:
+                continue
+            if "automatic merge enabled" in low:
+                continue
+            if "@" in line and any(
+                m in line
+                for m in (
+                    "Jan",
+                    "Feb",
+                    "Mar",
+                    "Apr",
+                    "May",
+                    "Jun",
+                    "Jul",
+                    "Aug",
+                    "Sep",
+                    "Oct",
+                    "Nov",
+                    "Dec",
+                )
+            ):
+                continue
+            cleaned = line.lstrip("-*• ").strip()
+            if cleaned:
+                return clip(" ".join(cleaned.split()), 80)
+    if action is not None and isinstance(action, dict):
+        atype = action.get("type", "")
+        if atype == "add_role":
+            person = action.get("person") or {}
+            group = action.get("group") or {}
+            role = (
+                person.get("role")
+                if person
+                else (group.get("role") if group else "role")
+            )
+            who = (
+                person.get("name")
+                if person
+                else (group.get("name") if group else "")
+            )
+            return f"Add {role} role for {who}".strip()
+        elif atype == "delete":
+            return "Delete request"
+        elif atype:
+            return f"{atype} request"
+    return ""
+
+
 def first_line(text):
     if not text:
         return ""
@@ -254,32 +323,42 @@ def fetch_incoming_srs(user, verbose):
         rid = str(req.get("id"))
         state = (req.get("state") or {}).get("name") or "?"
         created = (req.get("state") or {}).get("when") or "?"
-        desc = first_line(_sanitize.sanitize(req.get("description")))
         if req.get("creator") == user:
             own_skipped += 1
             continue
+
+        acts = [a for a in req.get("actions") or [] if isinstance(a, dict)]
+        action_type = acts[0].get("type") if acts else "?"
+        action_first = acts[0] if acts else None
+        desc = clean_summary(_sanitize.sanitize(req.get("description")), action_first)
+
+        reviews = [
+            r
+            for r in req.get("reviews") or []
+            if isinstance(r, dict) and r.get("state") == "new"
+        ]
+        personal_review = any(r.get("by_user") == user for r in reviews)
 
         matched_target = None
         for project, package in targets_of(req):
             if project and is_direct(project, package, my_projects, my_packages):
                 matched_target = (project, package)
                 break
-        if not matched_target:
+
+        if not matched_target and not personal_review:
             continue
 
-        acts = [a for a in req.get("actions") or [] if isinstance(a, dict)]
-        action_type = acts[0].get("type") if acts else "?"
+        if not matched_target:
+            tgts = targets_of(req)
+            matched_target = tgts[0] if tgts else ("?", "?")
+
         project, package = matched_target
 
-        if state == "new":
+        if personal_review:
+            why = "review pending, explicitly assigned to you personally"
+        elif state == "new":
             why = "no reviewer assigned yet -- yours to accept/decline"
         else:  # state == "review"
-            reviews = [
-                r
-                for r in req.get("reviews") or []
-                if isinstance(r, dict) and r.get("state") == "new"
-            ]
-            personal = any(r.get("by_user") == user for r in reviews)
             project_pkg = any(
                 (r.get("by_project") and r.get("by_project") in my_projects)
                 or (
@@ -288,14 +367,10 @@ def fetch_incoming_srs(user, verbose):
                 )
                 for r in reviews
             )
-            if not (personal or project_pkg):
+            if not project_pkg:
                 group_gated_skipped += 1
                 continue
-            why = (
-                "review pending, assigned to you personally"
-                if personal
-                else "review pending, assigned to a project/package you maintain"
-            )
+            why = "review pending, assigned to a project/package you maintain"
 
         target = f"{project}/{package}" if package else project
         rows.append(
@@ -405,15 +480,45 @@ def fetch_review_prs(user, verbose):
             for r in asked
             if (r.get("reviewer") or "").startswith("@")
         ]
+
+        mention_by = None
         if not personal:
+            cmt_payload = gitea_json(
+                ["pull-request", "comments", f"gitea:{repo}#{num}"]
+            )
+            cmts = (
+                (cmt_payload.get("comments") or [])
+                if isinstance(cmt_payload, dict)
+                else []
+            )
+            for c in cmts:
+                cbody = c.get("body", "") or ""
+                cwho = c.get("author") or "?"
+                if f"@{login}".lower() in cbody.lower():
+                    mention_by = cwho
+                    break
+
+        if not personal and not mention_by:
             # only reachable via a team you belong to (or a stale search-index
             # hit) -- same exclusion as an OBS by_group review
             team_gated_skipped += 1
             continue
 
-        why = "requested reviewer, assigned to you personally"
-        if teams:
-            why += " (also via a team you belong to)"
+        if mention_by:
+            why = f"mentioned by @{mention_by}"
+        else:
+            why = "requested reviewer, assigned to you personally"
+            if teams:
+                why += " (also via a team you belong to)"
+
+        pr_title = clean_summary(title)
+        pr_body = clean_summary(_sanitize.sanitize(pr.get("body", "")))
+        if pr_title and not pr_title.lower().startswith("forwarded prs"):
+            desc = pr_title
+        elif pr_body:
+            desc = pr_body
+        else:
+            desc = pr_title or title
 
         rows.append(
             {
@@ -424,7 +529,7 @@ def fetch_review_prs(user, verbose):
                 "state": "open",
                 "created": created,
                 "why": why,
-                "desc": title,
+                "desc": desc,
                 "url": f"https://src.opensuse.org/{repo}/pulls/{num}",
             }
         )
@@ -438,9 +543,45 @@ def fetch_review_prs(user, verbose):
     return rows
 
 
-def clip(s, n):
-    s = str(s)
-    return (s[: n - 1] + "…") if len(s) > n else s
+def render_summary(results):
+    """Renders a categorized markdown summary below the main table."""
+    mentions = [r for r in results if "mentioned" in r["why"].lower()]
+    personal_prs = [
+        r
+        for r in results
+        if r["kind"] == "PR" and "assigned to you personally" in r["why"]
+    ]
+    personal_srs = [
+        r
+        for r in results
+        if r["kind"] == "SR"
+        and (
+            "assigned to you personally" in r["why"]
+            or "no reviewer assigned yet" in r["why"]
+        )
+    ]
+
+    out = ["\n### Summary Breakdown\n"]
+    if mentions:
+        out.append("#### Direct Mentions")
+        for r in mentions:
+            out.append(f"- **{r['kind']} {r['id']}** ({r['target']}): {r['why']}")
+            if r.get("desc"):
+                out.append(f"  Summary: {r['desc']}")
+
+    if personal_prs:
+        out.append("\n#### Pending PR Reviews (src.opensuse.org)")
+        for r in personal_prs:
+            out.append(f"- **{r['id']}** ({r['target']}): {r['desc']}")
+
+    if personal_srs:
+        out.append(
+            "\n#### Actionable OBS Requests (build.opensuse.org maintainer queue)"
+        )
+        for r in personal_srs:
+            out.append(f"- **SR {r['id']}** ({r['target']}): {r['desc']}")
+
+    return "\n".join(out)
 
 
 def render_ascii(rows):
@@ -514,6 +655,11 @@ def main():
         action="store_true",
         help="skip bucket C (the src.opensuse.org PR leg)",
     )
+    ap.add_argument(
+        "--summary",
+        action="store_true",
+        help="append grouped summary breakdown by priority",
+    )
     args = ap.parse_args()
 
     user = args.user or whois_user()
@@ -560,6 +706,8 @@ def main():
         print(render_ascii(results))
     if prs_unknown:
         print("src.opensuse.org PRs: UNKNOWN (see stderr)")
+    if args.summary:
+        print(render_summary(results))
 
 
 if __name__ == "__main__":

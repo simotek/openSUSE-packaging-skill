@@ -197,5 +197,11 @@ case_ lists-project-request 0 "106	add_role	devel:example	new" \
   "putreqs \"\$REQ100\" \"\$REQ106\"" \
   --format plain
 
+case_ summary-breakdown 0 "### Summary Breakdown" ":" --summary
+grep -qF "#### Pending PR Reviews" <<<"$LAST" \
+  && pass "summary-breakdown: PR section present" || fail "summary-breakdown: no PR section: $LAST"
+grep -qF "#### Actionable OBS Requests" <<<"$LAST" \
+  && pass "summary-breakdown: SR section present" || fail "summary-breakdown: no SR section: $LAST"
+
 echo "---"; [ "$fails" = 0 ] && echo "all incoming-requests checks passed" || echo "$fails FAILED"
 exit $((fails > 0))
