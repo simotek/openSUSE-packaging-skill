@@ -504,16 +504,16 @@ grep -qF "SR 110  [declined ]" <<<"$rows" && grep -qF "SR 130  [declined ]" <<<"
   || fail "replaced-brief: annotations: $rows"
 # Explicit ids come back from one search call per 50 ids, never one call per id
 # (40 ids took over the 2-minute tool limit that way).
-case_ replaced-ids 0 "| SR | 100 | foo | openSUSE:Factory | ❌ $REVOKE |" \
+case_ replaced-ids 0 "| SR | [100](https://build.opensuse.org/request/show/100) | foo | openSUSE:Factory | ❌ $REVOKE |" \
   "mkdir -p \$B/req &&
    sreq 100 foo openSUSE:Factory declined 'fix the changelog' > \$B/req/100 &&
    sreq 120 foo openSUSE:Factory accepted > \$B/req/120 &&
    echo '{\"id\": 120, \"comments\": []}' > \$B/comments-120" 100 120
-[ "$(grep '^| SR ' <<<"$LAST" | head -1 | cut -d'|' -f3)" = " 100 " ] \
+[ "$(grep '^| SR ' <<<"$LAST" | head -1 | cut -d'|' -f3)" = " [100](https://build.opensuse.org/request/show/100) " ] \
   && pass "replaced-ids: the declined row stays first" || fail "replaced-ids: order: $LAST"
 [ "$(grep -c '^geectl request search --with-history --request-id' <<<"$CALLS")" = 1 ] && ! grep -q '^geectl request show' <<<"$CALLS" \
   && pass "replaced-ids: one search call for both ids" || fail "replaced-ids: calls: $CALLS"
-case_ declined-alone-ids 0 "| SR | 100 | foo | openSUSE:Factory | ❌ declined |" \
+case_ declined-alone-ids 0 "| SR | [100](https://build.opensuse.org/request/show/100) | foo | openSUSE:Factory | ❌ declined |" \
   "mkdir -p \$B/req && sreq 100 foo openSUSE:Factory declined 'fix the changelog' > \$B/req/100" 100
 # An id the search does not return is named, never dropped; nothing went to
 # stderr, so the row does not point there.
@@ -532,7 +532,7 @@ case_ ids-two-chunks 0 "SR 51  [new" \
 for bad in abc '1385677)' 01385677 ''; do
   case_ "bad-id-${bad:-empty}" 2 "not a request id" ":" "$bad"
 done
-case_ id-with-sr-prefix 0 "| SR | 100 | foo | openSUSE:Factory | ❌ declined |" \
+case_ id-with-sr-prefix 0 "| SR | [100](https://build.opensuse.org/request/show/100) | foo | openSUSE:Factory | ❌ declined |" \
   "mkdir -p \$B/req && sreq 100 foo openSUSE:Factory declined x > \$B/req/100" 'sr#100'
 
 # ---------------------------------------------------------------- requests at volume
@@ -559,7 +559,7 @@ case_ brief-uncapped 0 "### Submissions for \`tester\` — 45 shown" \
 case_ table-cap-keeps-declines 0 "— 40 of 45 shown — --limit 0 for all" \
   "many 45 > \$(spath \"\$Q_OPEN\")" --no-prs
 rows=$(grep '^| SR ' <<<"$LAST")
-grep -q '^| SR | 1 | pkg1 ' <<<"$rows" && ! grep -qE '^\| SR \| [2-6] \|' <<<"$rows" && grep -q '^| SR | 7 |' <<<"$rows" \
+grep -q '^| SR | \[1\](https://build.opensuse.org/request/show/1) | pkg1 ' <<<"$rows" && ! grep -qE '^\| SR \| \[[2-6]\]' <<<"$rows" && grep -q '^| SR | \[7\](https://build.opensuse.org/request/show/7) |' <<<"$rows" \
   && pass "table-cap-keeps-declines: the decline stays, the oldest others go" || fail "table-cap-keeps-declines: $rows"
 case_ limit-zero-no-cap 0 "— 45 shown" "many 45 > \$(spath \"\$Q_OPEN\")" --no-prs --limit 0
 case_ limit-negative 2 "--limit takes 0 (no cap) or a positive number" ":" --limit -1
@@ -747,7 +747,7 @@ case_ summary-deadline-prs-first 0 "not fetched (--deadline reached; raise it, o
   "summary_fixtures \$B && pr_comments_fixtures \$B" --summary --deadline 0
 # The table past the deadline: a decline still shows its reason (no call
 # needed), the rest say they were not fetched — never the bare sentinel.
-case_ table-deadline 0 '| SR | 1 | pkg1 | openSUSE:Factory | ❌ declined | — | 💬 a-reviewer: "old decline" |' \
+case_ table-deadline 0 '| SR | [1](https://build.opensuse.org/request/show/1) | pkg1 | openSUSE:Factory | ❌ declined | — | 💬 a-reviewer: "old decline" |' \
   "many 3 > \$(spath \"\$Q_OPEN\")" --no-prs --deadline 0
 grep -qF '| (not fetched: --deadline reached) |' <<<"$LAST" && ! grep -qE '\| deadline \|' <<<"$LAST" \
   && pass "table-deadline: the others say they were not fetched" || fail "table-deadline: $LAST"
@@ -821,12 +821,12 @@ stale_fixtures() { # <fixture tree>
   showreq "$1" 308 fresh "devel:example/svc2|2|3|fresh||"
 }
 STALE1="STALE — source changed after the pinned revision: source is not a home: branch; a refile would also forward other people's commits there"
-case_ table-stale 0 "| SR | 301 | foo | openSUSE:Factory | ⏳ new; $STALE1 |" "stale_fixtures \$B" --no-prs
+case_ table-stale 0 "| SR | [301](https://build.opensuse.org/request/show/301) | foo | openSUSE:Factory | ⏳ new; $STALE1 |" "stale_fixtures \$B" --no-prs
 rows=$(grep '^| SR ' <<<"$LAST")
-[ "$(head -1 <<<"$rows" | cut -d'|' -f3)" = " 301 " ] && pass "table-stale: a stale request sorts first" || fail "table-stale: order: $rows"
-! grep -qE '\| (302|303|304|306|307|308) \|.*STALE' <<<"$rows" && pass "table-stale: current, relinked, scmsync, srcmd5-, service-pinned requests are not stale" \
+[ "$(head -1 <<<"$rows" | cut -d'|' -f3)" = " [301](https://build.opensuse.org/request/show/301) " ] && pass "table-stale: a stale request sorts first" || fail "table-stale: order: $rows"
+! grep -qE '\| \[(302|303|304|306|307|308)\]\(https://build\.opensuse\.org/request/show/\1\) \|.*STALE' <<<"$rows" && pass "table-stale: current, relinked, scmsync, srcmd5-, service-pinned requests are not stale" \
   || fail "table-stale: $rows"
-grep -qF "| SR | 305 | m1 | openSUSE:Factory | ⏳ new; STALE — source changed after the pinned revision: source is not a home: branch; a refile would also forward other people's commits there |" <<<"$rows" \
+grep -qF "| SR | [305](https://build.opensuse.org/request/show/305) | m1 | openSUSE:Factory | ⏳ new; STALE — source changed after the pinned revision: source is not a home: branch; a refile would also forward other people's commits there |" <<<"$rows" \
   && pass "table-stale: a multi-action request is checked action by action" || fail "table-stale: 305: $rows"
 ! grep -qE '^geectl remote (list-files|package-log|cat) ' <<<"$CALLS" \
   && [ "$(grep -c '^geectl request show ' <<<"$CALLS")" = 8 ] \
@@ -836,7 +836,7 @@ case_ table-stale-home 0 "STALE — source changed after the pinned revision: th
 # A non-Factory target still gets the refile command.
 case_ table-stale-home-leap 0 "STALE — source changed after the pinned revision: geectl request refile --source-project $H:tester:spark --source-package foo --target-project openSUSE:Leap:16.0 --target-package foo --description MSG --changes-entry MSG --supersede 301 --live |" \
   "stale_fixtures \$B && showreq \$B 301 stale \"$H:tester:spark/foo|3|5|stale|geectl request refile --source-project $H:tester:spark --source-package foo --target-project openSUSE:Leap:16.0 --target-package foo --description MSG --changes-entry MSG --supersede 301 --live|\"" --no-prs
-case_ table-stale-unknown 0 "| SR | 301 | foo | openSUSE:Factory | ⏳ new; STALE UNKNOWN (source lookup failed) |" \
+case_ table-stale-unknown 0 "| SR | [301](https://build.opensuse.org/request/show/301) | foo | openSUSE:Factory | ⏳ new; STALE UNKNOWN (source lookup failed) |" \
   "stale_fixtures \$B && echo @NET > \$B/showreq-301" --no-prs
 # One failed lookup is that request's UNKNOWN; every lookup failing is the script's
 # or the host's failure, said once as an error line with the first cause.
@@ -848,7 +848,7 @@ case_ summary-stale-all-unknown 0 "ERROR: every source lookup failed (8 requests
   "stale_fixtures \$B && for f in \$B/showreq-*; do echo @NET > \$f; done" --summary --no-prs
 case_ table-stale-pinned-unknown 0 "STALE UNKNOWN (pinned revision lookup failed)" \
   "stale_fixtures \$B && showreq \$B 301 unknown 'devel:example/foo|3|5|unknown||pinned revision lookup failed'" --no-prs
-case_ table-source-gone 0 "| SR | 301 | foo | openSUSE:Factory | ⏳ new; source gone: devel:example/foo |" \
+case_ table-source-gone 0 "| SR | [301](https://build.opensuse.org/request/show/301) | foo | openSUSE:Factory | ⏳ new; source gone: devel:example/foo |" \
   "stale_fixtures \$B && showreq \$B 301 unknown 'devel:example/foo|3||unknown||source gone: devel:example/foo'" --no-prs
 case_ table-stale-deadline 0 "⏳ new; STALE not checked (--deadline reached)" "stale_fixtures \$B" --no-prs --deadline 0
 case_ brief-not-checked 0 "SR 301  [new" "stale_fixtures \$B" --brief --no-prs

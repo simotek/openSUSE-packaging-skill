@@ -84,6 +84,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.pycache_prefix = "/dev/null/opensuse-packaging"  # no __pycache__ beside it is read
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _request_client as rc  # noqa: E402
 import _sanitize  # noqa: E402  # escape/Unicode-smuggling filter for third-party text
 
 # seconds per geectl call: geectl has hung for good, and a harness
@@ -757,6 +758,7 @@ def sr_row(req, brief):
         "comment": "—",
         "bad": sname == "declined",
         "el": req,
+        "url": rc.obs_request_url(rid) if rid.isdigit() else None,
     }
     if brief:
         row["src"] = (
@@ -1572,8 +1574,9 @@ def main():
         return
     if a.format == "blocks":
         for r in rows:
+            id_text = rc.format_link(f"{r['kind']} {r['id']}", r.get("url"))
             print(
-                f"**{r['kind']} {r['id']} — {r['pkg']}**  {badge(r['state'])} "
+                f"**{id_text} — {r['pkg']}**  {badge(r['state'])} "
                 f"{r['state']}{r.get('note', '')}  ·  → `{r['target']}`"
             )
             for rv in r.get("reviews", []):
@@ -1591,8 +1594,9 @@ def main():
             "|------|----|---------|--------|-------|--------------------------|----------------|"
         )
         for r in rows:
+            id_col = rc.format_link(r["id"], r.get("url"))
             print(
-                f"| {r['kind']} | {r['id']} | {r['pkg']} | {r['target']} | "
+                f"| {r['kind']} | {id_col} | {r['pkg']} | {r['target']} | "
                 f"{badge(r['state'])} {r['state']}{r.get('note', '')} | {r['chain']} | "
                 f"{r['comment']} |"
             )
