@@ -197,11 +197,22 @@ case_ lists-project-request 0 "106	add_role	devel:example	new" \
   "putreqs \"\$REQ100\" \"\$REQ106\"" \
   --format plain
 
-case_ summary-breakdown 0 "### Summary Breakdown" ":" --summary
-grep -qF "#### Pending PR Reviews" <<<"$LAST" \
-  && pass "summary-breakdown: PR section present" || fail "summary-breakdown: no PR section: $LAST"
-grep -qF "#### Actionable OBS Requests" <<<"$LAST" \
-  && pass "summary-breakdown: SR section present" || fail "summary-breakdown: no SR section: $LAST"
+# --out writes full markdown report to file and prints summary
+case_ out-flag 0 "Full report written to: $work/out.md" \
+  ":" --out "$work/out.md"
+[ -f "$work/out.md" ] && grep -q "# Submissions & Pending Reviews for \`tester\`" "$work/out.md" \
+  && pass "out-flag: report file generated" || fail "out-flag: file missing or invalid"
+
+# --summary includes summary breakdown
+case_ summary-flag 0 "Summary Breakdown" \
+  ":" --summary
+
+# Strict preflight failure on unconfigured instance
+mkdir -p "$work/empty-home"
+XENV=(HOME="$work/empty-home")
+case_ missing-ibs-preflight 2 "Preflight authentication check failed" \
+  ":" --instances ibs
+XENV=()
 
 echo "---"; [ "$fails" = 0 ] && echo "all incoming-requests checks passed" || echo "$fails FAILED"
 exit $((fails > 0))

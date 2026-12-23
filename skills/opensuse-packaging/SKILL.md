@@ -66,7 +66,7 @@ Call these instead of hand-writing OBS-API / Repology / Gitea queries. **geectl 
 
 - `my-packages.sh` — your **explicit package-level** maintainerships across both *disjoint* indexes (OBS `_meta` + git `_maintainership.json`), never one OBS query (core directive 11).
 - `my-requests.sh` — your submit requests as a plain list, uncapped (OBS only).
-- `incoming-requests.py` — OBS requests + src.opensuse.org PRs needing **you personally**; group-review noise dropped.
+- `incoming-requests.py` — OBS requests + src.opensuse.org PRs needing **you personally**; supports IBS/src.suse.de via `--instances`, `--submissions`, `--mentions`, and direct Markdown generation via `--out`; group-review noise dropped.
 - `incoming-review.sh` — the incoming-review agent's recorder (`--show`, `--record`): the stamp pr-guard checks before a comment, accept or approve.
 - `sr-status.py` — the Block-3 watch view: OBS SRs *and* Gitea PRs in one table, declines first. **"Status of my submissions" = `--summary`**: counts by state × target, each decline with what was filed since, others' comments since your last action. `--pr pool/<pkg>#<n>` reads that PR's OBS build at its head — the bot's last comment, or a green build of an older commit, is not the verdict.
 - `watch-submissions.sh` — delta watcher: prints only what changed since the last run; `--resolve` names each gone SR's final state (an ad-hoc run takes its own `--state-dir`). A `NEW INCOMING` line on your package goes to `agents/incoming-review.md`; accept or decline only on the user's go (core directive 10).
@@ -103,7 +103,7 @@ Call these instead of hand-writing OBS-API / Repology / Gitea queries. **geectl 
 - `rdeps.sh` — reverse build-deps via `_builddepinfo`: who a soname bump touches (in Factory only a spec naming `lib<name><sover>` needs an edit).
 - `wiki-drift.sh` — pinned wiki revisions vs the live wiki, for human review; the only sanctioned wiki→`references/` bridge.
 - `factory-report.py` — contributor-activity report for a project, ranked by accepted SRs beside shape and rhythm.
-- `_anitya.py`, `_forges.py`, `_opencode.py` — shared modules imported by `outdated.py` / `upstream-probe.py` / `heartbeat.py` / `token-use.py`; not directly runnable — **do not prune them**.
+- `_anitya.py`, `_forges.py`, `_opencode.py`, `_request_client.py` — shared modules imported by `outdated.py` / `upstream-probe.py` / `heartbeat.py` / `token-use.py` / `incoming-requests.py` / `sr-status.py`; not directly runnable — **do not prune them**.
 
 ### Delegation playbooks (`agents/`)
 
